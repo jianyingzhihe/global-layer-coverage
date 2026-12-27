@@ -1,15 +1,16 @@
-# A larger visual cache can cover fewer positions in global layers
+# When a larger cyclic visual cache covers fewer positions
 
 **jianyingzhihe** · [Run the example](coverage.py) with `python coverage.py` (Python 3, no dependencies).
 
-**每层多存 5 个图像位置，能从远处直接读取的位置却少了 157 个。**
-这里的全局层指能直接回看远处图像的层。下面计算这些层合计保留了多少个不同的图像位置。例子使用 Gemma 3 的层排列和一条假设的缓存轮换规则。数字只表示位置覆盖，不能推断答题准确率。
+**每层多留 5 个图像位置（80 → 85），能从远处直接回看的位置却少了 157 个（256 → 99）。** 我们在 Gemma 3 的层排列上试了一条额外的规则。每层留多少个位置，下一层的起点就移动多少格。Gemma 3 默认不会这样轮换。程序只统计位置，不运行模型，也不测答题准确率。
+
+**Keeping 85 image positions per layer instead of 80 reduces direct coverage from 256 positions to 99 in this example.** We apply an experimental cyclic rule to the Gemma 3 layer layout. Gemma 3 does not use this rule by default. The script counts positions without running a model.
 
 ## A counterexample for cyclic visual key-value (KV) cache retention
 
 Consider a query far enough past an image that the local attention window excludes **every** image position. Only the global layers can directly attend to the original image positions from that query. Count a position once if at least one global layer retains it. A retained position might receive no attention, and information from an omitted position can travel through other states.
 
-Use a Gemma 3 12B layout with 48 layers and one image represented by 256 positions. Number layers from zero. The global layers are 5, 11, 17, 23, 29, 35, 41 and 47. The following cache rule is an illustrative policy imposed on this layout. It is not a default Gemma feature.
+Use a Gemma 3 12B layout with 48 layers and one image represented by 256 positions. Number layers from zero. The global layers are 5, 11, 17, 23, 29, 35, 41 and 47.
 
 Put the image positions in any fixed circular order shared by all layers. At layer `l`, keep `k` consecutive entries starting at `(l * k) % 256`, wrapping around. The budget also sets the stride. Increasing it changes **which** entries survive.
 
@@ -26,7 +27,9 @@ Leave local layers unchanged. Keep the first global start `s`. For the global la
 
 The first `m` such windows concatenate into `m * k` consecutive visits around the circle. They cover exactly `min(N, m * k)` distinct positions, the largest possible union for those slots. Every complete lap adds one visit per position, and the final partial lap adds at most one more. This guarantees balanced counts across the designated layers only.
 
-The failure depends on coupling the stride to the budget. If every global layer instead retains a superset of its old positions when the budget increases, its union with the other global layers cannot shrink. This example establishes a property of index schedules. It makes no claim about lost visual facts, model accuracy, or speed.
+## Does this apply to another cache policy?
+
+Check which positions each global layer keeps for the **same input** at two budgets. If every layer keeps all its old positions and adds more, the combined coverage cannot shrink. Here the larger budget moves the starts, so it can drop old positions. This count alone cannot tell us whether a particular visual fact was lost or an answer changed.
 
 ## Context
 
